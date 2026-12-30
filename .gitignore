@@ -1,0 +1,8 @@
+terrain/hd/.skip
+terrain/bld/.done
+terrain/bld/.footers.json
+__pycache__/
+*.tmp
+terrain/road/.done
+terrain/road/.footers.json
+terrain/road/.bridges.json

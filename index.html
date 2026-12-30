@@ -1,4 +1,8 @@
 <meta charset="utf-8">
+<!-- Security policy: only this page's own code runs and it can only talk to its own server. The two sha256 values are the fingerprints of the
+     two inline scripts below: after ANY change to them run  python3 tools/csp.py  or the game will not start. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-kaEog0AsPo4/9apXRMvp5eF3zpfBg9ltlJNNm2KUPio=' 'sha256-KDW70ZPsfo7eM1x9lK9cj+sOeuCCwBXtw4GjoPVXZ/8='; worker-src blob:; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <title>AeroHorizon 2026</title>
 <style>
 @font-face{font-family:"Saira Condensed";font-weight:400;font-display:swap;src:url(vendor/fonts/saira-condensed-latin-400-normal.woff2) format("woff2")}
@@ -368,10 +372,29 @@ const QUALITY = {
   ultra: { pr: 2,    shadow: 4096, bloom: true,  rings: [1, 3, 5], res: [176, 80, 32], trees: 45000, treeD: 2, bldD: 1, sat: 4096, city: 1.3, clouds: 1.3, vol: { steps: 90, scale: .6 }, detail: true, ao: 1, rays: 1.15 },
 };
 const DEFAULTS = { lang: 'en', tutorial: true, showFps: true, guide: true, ghost: true, gfx: true, autoQ: true, qv: 2, quality: 'alta', invertPitch: false, sens: 1, mouseYoke: false, stab: true, autoRudder: true, crash: true, fuelSim: true, units: 'aero', vol: 0.8, callouts: true, panel: true, aircraft: 'c172', airport: 'LEMD' };
-const S = (() => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('ah26.settings') || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } })();
+// Saved data is not trusted: it may be damaged or written by somebody else. Every record is rebuilt field by field with the right type and range,
+// so nothing in it can break the game, reach the page as HTML or name a built-in property ("constructor", "__proto__").
+const SAVE = (() => {
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), inR = (v, a, b, d) => typeof v === 'number' && v >= a && v <= b ? v : d, txt = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+const SAVE_ID = /^[a-z0-9][a-z0-9_-]{0,23}$/i, mapIds = (v, f) => { const o = {}; if (isObj(v)) for (const k of Object.keys(v).slice(0, 400)) if (SAVE_ID.test(k) && !(k in Object.prototype)) { const r = f(v[k]); if (r) o[k] = r; } return o; };
+const gradeOf = g => typeof g === 'string' && g.length === 1 && 'SABCD'.includes(g) ? g : undefined, nums = (v, n) => Array.isArray(v) && v.length <= n && v.every(x => Number.isFinite(x)) ? v : null;
+return {
+  'ah26.settings': v => { const o = Object.assign({}, DEFAULTS); if (!isObj(v)) return o;
+    for (const k in DEFAULTS) if (Object.hasOwn(v, k) && typeof v[k] === typeof DEFAULTS[k]) o[k] = v[k];
+    o.quality = Object.hasOwn(QUALITY, o.quality) ? o.quality : DEFAULTS.quality; o.lang = o.lang === 'es' ? 'es' : 'en'; o.sens = inR(o.sens, 0.1, 2, 1); o.vol = inR(o.vol, 0, 1, 0.8); o.qv = inR(o.qv, 0, 99, 0);
+    for (const k of ['units', 'aircraft', 'airport']) if (!SAVE_ID.test(o[k])) o[k] = DEFAULTS[k]; if (typeof v.dest === 'string' && SAVE_ID.test(v.dest)) o.dest = v.dest; if (v.deckHint) o.deckHint = 1; return o; },
+  'ah26.missions': v => { const o = { xp: 0, best: {} }; if (!isObj(v)) return o; o.xp = inR(v.xp, 0, 1e7, 0);
+    o.best = mapIds(v.best, b => isObj(b) ? { stars: Math.floor(inR(b.stars, 0, 3, 0)), t: inR(b.t, 0, 1e5, undefined), grade: gradeOf(b.grade) } : null);
+    const D = v.daily; if (isObj(D) && /^[0-9-]{6,10}$/.test(D.day)) o.daily = { day: String(D.day), stars: Math.floor(inR(D.stars, 0, 3, 0)), t: inR(D.t, 0, 1e5, 0), streak: Math.floor(inR(D.streak, 0, 1e5, 0)), top: Math.floor(inR(D.top, 0, 1e5, 0)) }; return o; },
+  'ah26.best': v => mapIds(v, b => isObj(b) && gradeOf(b.grade) ? { pts: inR(b.pts, 0, 1000, 0), grade: b.grade } : null),
+  'ah26.log': v => (Array.isArray(v) ? v : []).slice(0, 200).filter(f => isObj(f) && Number.isFinite(Date.parse(f.d))).map(f => ({ d: txt(f.d, 30), ac: txt(f.ac, 60), apt: txt(f.apt, 12), mode: txt(f.mode, 20), dur: inR(f.dur, 0, 1e7, 0), ldg: inR(f.ldg, 0, 1e5, 0), alt: inR(f.alt, -5e3, 1e6, 0), nm: inR(f.nm, 0, 1e6, 0), res: txt(f.res, 80) })),
+  'ah26.ghost': v => mapIds(v, b => { if (!isObj(b)) return null; const sp = nums(b.sp, 400), d = nums(b.d, 9006); return sp && d && d.length % 6 === 0 && SAVE_ID.test(b.id) ? { id: b.id, t: inR(b.t, 0, 1e5, 0), sp, d } : null; }),
+};
+})();
+const S = (() => { let v = null; try { v = JSON.parse(localStorage.getItem('ah26.settings')); } catch (e) {} return SAVE['ah26.settings'](v); })();
 { let v = 0; try { v = JSON.parse(localStorage.getItem('ah26.settings') || '{}').qv || 0; } catch (e) {} if (v < 2) { S.qv = 2; if (S.autoQ && S.quality !== 'ultra') S.quality = 'alta'; } }   // the first automatic quality dropped levels for good on machines that now run High smoothly
 function saveSettings() { try { localStorage.setItem('ah26.settings', JSON.stringify(S)); } catch (e) {} }
-function loadJSON(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }
+function loadJSON(k, d) { let v = null; try { v = JSON.parse(localStorage.getItem(k)); } catch (e) {} return SAVE[k] ? SAVE[k](v) : v ?? d; }
 function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 const Q = () => QUALITY[S.quality] || QUALITY.alta;
 
@@ -22793,12 +22816,12 @@ const starRow = (n, big) => `<span class="stars${big ? ' big' : ''}">${[0, 1, 2]
 function scrMis(el) {
   const p = mProg(), st = mStars(p), nx = mNext(p), r = rankOf(p.xp), a = RANKS[r][0], b = RANKS[r + 1] ? RANKS[r + 1][0] : a;
   el.innerHTML = `<div class="mhead"><div><h2>${tx('Misiones', 'Missions')}</h2><p>${tx('Gana estrellas para abrir niveles y experiencia para subir de rango.', 'Win stars to open levels and experience to climb the ranks.')}</p></div>
-    <div class="rank"><span class="rk">${RANKS[r][1]}</span><span class="xp"><i style="width:${b > a ? (p.xp - a) / (b - a) * 100 : 100}%"></i></span><span class="mono">${p.xp} XP · ★ ${st}/${MISSIONS.length * 3}</span></div></div>
+    <div class="rank"><span class="rk">${RANKS[r][1]}</span><span class="xp"><i style="width:${b > a ? (p.xp - a) / (b - a) * 100 : 100}%"></i></span><span class="mono">${+p.xp} XP · ★ ${st}/${MISSIONS.length * 3}</span></div></div>
     ${nx ? `<button class="mnext" data-m="${nx.id}"><span class="k">${st || p.xp ? tx('Siguiente misión', 'Next mission') : tx('Empieza aquí', 'Start here')}</span><span class="n">${esc(nx.name)}</span><span class="d">${esc(nx.desc)}</span><span class="g">${tx('Jugar', 'Play')} ▸</span></button>` : `<p>${tx('¡Todas las misiones superadas! Vuelve a por las tres estrellas en cada una.', 'All missions cleared! Go back for three stars in each one.')}</p>`}
     ${(() => { const d = dailyMission(), D = p.daily && p.daily.day === d.day ? p.daily : null, k = dailyStreak(p); return `<button class="mnext day" data-daily="1"><span class="k">${tx('Vuelo del día', 'Daily flight')}${k ? ` · ${tx('racha', 'streak')} ${k}` : ''}</span><span class="n">${esc(AC[d.ac].name)}</span><span class="d">${esc(d.desc)}${D ? ` ${starRow(D.stars)} ${fmtT(D.t)}` : ''}</span><span class="g">${D ? tx('Mejorar', 'Improve') : tx('Jugar', 'Play')} ▸</span></button>`; })()}
     ${[1, 2, 3, 4, 5, 6].map(l => { const op = st >= LV_NEED[l]; return `<div><h3>${tx('Nivel', 'Level')} ${l}${op ? '' : ` <span class="lock">🔒 ★ ${LV_NEED[l]}</span>`}</h3><div class="cards mc">${MISSIONS.filter(m => m.lv === l).map(m => { const bs = p.best[m.id]; return `
       <button class="card ${op ? '' : 'locked'}" data-m="${m.id}" ${op ? '' : 'disabled'}><span class="diff">${KIND[m.kind][0]} ${KIND[m.kind][1]}</span><span class="t">${esc(m.name)}</span><span class="m">${esc(m.desc)}</span>
-      <span class="tags">${starRow(bs ? bs.stars : 0)}<span class="tag amb">${esc(AC[m.ac].name)}</span>${bs && bs.t ? `<span class="best">${fmtT(bs.t)}</span>` : bs && bs.grade ? `<span class="best">${bs.grade}</span>` : ''}</span></button>`; }).join('')}</div></div>`; }).join('')}`;
+      <span class="tags">${starRow(bs ? bs.stars : 0)}<span class="tag amb">${esc(AC[m.ac].name)}</span>${bs && bs.t ? `<span class="best">${fmtT(bs.t)}</span>` : bs && bs.grade ? `<span class="best">${esc(bs.grade)}</span>` : ''}</span></button>`; }).join('')}</div></div>`; }).join('')}`;
   $('[data-daily]', el).onclick = () => startMission(dailyMission());
   $$('[data-m]', el).forEach(x => x.onclick = () => startMission(MISSIONS.find(m => m.id === x.dataset.m)));
 }
@@ -23087,9 +23110,9 @@ function missionResult() {
 /* =========================================================================
    UI: main menu screens, flight HUD, popups, modals, boot
    ========================================================================= */
-const SEL = { apt: S.airport in APT ? S.airport : 'LEMD', rwy: null, start: 'rwy', ac: S.aircraft in AC ? S.aircraft : 'c172', time: 12, wx: 'few', windDir: 270, windKt: 6, reg: 'ALL', q: '', cat: 'Todas', dest: S.dest || '' };
+const SEL = { apt: Object.hasOwn(APT, S.airport) ? S.airport : 'LEMD', rwy: null, start: 'rwy', ac: Object.hasOwn(AC, S.aircraft) ? S.aircraft : 'c172', time: 12, wx: 'few', windDir: 270, windKt: 6, reg: 'ALL', q: '', cat: 'Todas', dest: Object.hasOwn(APT, S.dest || '') ? S.dest : '' };
 const CATS = ['Todas', ...new Set(AIRCRAFT.map(a => a.cat))];
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hhmm = t => `${String(Math.floor(t)).padStart(2, '0')}:${String(Math.round(t % 1 * 60) % 60).padStart(2, '0')}`;
 function toast(html, kind = '', ms = 3200) { const d = document.createElement('div'); d.className = 'toast glass ' + kind; d.innerHTML = html; $('#toasts').appendChild(d); setTimeout(() => d.remove(), ms); while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove(); }
 function atc(msg, city) { toast(`<em>TORRE ${esc((city || (typeof nearAptCity === 'function' ? nearAptCity() : W.apt.city)).toUpperCase())} · ATC</em>${esc(msg)}`, 'atc', 8000); }
@@ -23233,7 +23256,7 @@ function scrAct(el) {
   const best = bestScores();
   el.innerHTML = `<div><h2>Desafíos de aterrizaje</h2><p>Aproximaciones famosas por su dificultad. Se puntúa la velocidad vertical, el eje de pista, la zona de toma y la velocidad.</p></div><div class="cards">${CHALLENGES.map(c => `
     <button class="card" data-c="${c.id}"><span class="diff">${'●'.repeat(c.diff)}${'○'.repeat(5 - c.diff)}</span><span class="t">${esc(c.name)}</span><span class="m">${esc(c.desc)}</span>
-    <span class="tags"><span class="tag">${c.apt} ${c.rwy}</span><span class="tag amb">${esc(AC[c.ac].name)}</span><span class="tag">${WEATHER[c.wx].name}</span>${best[c.id] ? `<span class="best">Récord ${best[c.id].grade} · ${best[c.id].pts}</span>` : ''}</span></button>`).join('')}</div>`;
+    <span class="tags"><span class="tag">${c.apt} ${c.rwy}</span><span class="tag amb">${esc(AC[c.ac].name)}</span><span class="tag">${WEATHER[c.wx].name}</span>${best[c.id] ? `<span class="best">Récord ${esc(best[c.id].grade)} · ${+best[c.id].pts}</span>` : ''}</span></button>`).join('')}</div>`;
   $$('.card', el).forEach(b => b.onclick = () => startChallenge(CHALLENGES.find(c => c.id === b.dataset.c)));
 }
 function startChallenge(c) { startFlight({ mode: 'challenge', ch: c, apt: c.apt, ac: c.ac, type: 'final', rwy: c.rwy, dist: c.dist, time: c.time, wx: c.wx, wind: c.wind }); }
@@ -23322,7 +23345,7 @@ function scrLog(el) {
   const tot = log.reduce((a, f) => (a.t += f.dur, a.l += f.ldg, a.n += f.nm, a), { t: 0, l: 0, n: 0 });
   el.innerHTML = `<div><h2>Libro de vuelo</h2><p>Tus vuelos se guardan en este navegador.</p></div>
   <div class="cols"><div class="box"><h3>Horas de vuelo</h3><div class="spec"><div class="big mono">${(tot.t / 3600).toFixed(1)} h</div></div></div><div class="box"><h3>Aterrizajes</h3><div class="spec"><div class="big mono">${tot.l}</div></div></div><div class="box"><h3>Distancia</h3><div class="spec"><div class="big mono">${Math.round(tot.n)} NM</div></div></div></div>
-  <div class="box tbwrap">${log.length ? `<table class="tb"><thead><tr><th>Fecha</th><th>Avión</th><th>Aeropuerto</th><th>Duración</th><th>Aterr.</th><th>Alt. máx.</th><th>Resultado</th></tr></thead><tbody>${log.map(f => `<tr><td class="mono">${new Date(f.d).toLocaleDateString('es-ES')} ${new Date(f.d).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</td><td>${esc(f.ac)}</td><td class="mono">${f.apt}</td><td class="mono">${Math.floor(f.dur / 60)} min</td><td class="mono">${f.ldg}</td><td class="mono">${f.alt} ft</td><td>${esc(f.res)}</td></tr>`).join('')}</tbody></table>` : '<p>Aún no hay vuelos. Los vuelos de más de 20 segundos aparecerán aquí al terminar.</p>'}</div>
+  <div class="box tbwrap">${log.length ? `<table class="tb"><thead><tr><th>Fecha</th><th>Avión</th><th>Aeropuerto</th><th>Duración</th><th>Aterr.</th><th>Alt. máx.</th><th>Resultado</th></tr></thead><tbody>${log.map(f => `<tr><td class="mono">${new Date(f.d).toLocaleDateString('es-ES')} ${new Date(f.d).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</td><td>${esc(f.ac)}</td><td class="mono">${esc(f.apt)}</td><td class="mono">${Math.floor(f.dur / 60)} min</td><td class="mono">${+f.ldg}</td><td class="mono">${+f.alt} ft</td><td>${esc(f.res)}</td></tr>`).join('')}</tbody></table>` : '<p>Aún no hay vuelos. Los vuelos de más de 20 segundos aparecerán aquí al terminar.</p>'}</div>
   ${log.length ? '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="clr">Borrar libro de vuelo</button></div>' : ''}`;
   const b = $('#clr', el); if (b) b.onclick = () => { if (b.dataset.sure) { saveJSON('ah26.log', []); renderScreen('log'); } else { b.dataset.sure = 1; b.textContent = '¿Seguro? Pulsa de nuevo para borrar'; } };
 }
@@ -23722,7 +23745,7 @@ async function boot() {
   }
 }
 boot();
-window.__AH = { updateEnv, fxTick, fxAudio, SND, initAudio, FX, CAM_: CAM, gradePass_: () => gradePass, flareDrop, dailyMission, DAILY, GHOST, GUIDE, showCrash, toMenu, missionTick, missionBegin, dropCrate, updateCamera, MISSIONS, MS, startMission, missionStars, mProg, missionResult, LOADT, DRS, drsTick, REVZ, COLL, collSeg, collGather, DECK, deckPick, SCREENS, bmBiome, biomeAt, treeLine, surface, H, RIV, rivLoad, SHIPS, seaDepth, TRAF, CRUISE, WIND, PORTS, TEXLIB_U, TEX, get model() { return model; }, get scenePass() { return scenePass; }, ATM, CLOUD_U, IN, tick(dt) { lastT = performance.now() - dt * 1000; frame(performance.now()); }, get fm() { return fm; }, get W() { return W; }, get tiles() { return tiles; }, get DEM() { return DEM; }, OPEN, toLatLon: (x, z) => toLatLon(x, z).slice(), fromLatLon, teleportTo, nearestRealApt, gcKm, demBaseIdx, APT, setSimRate, apPress, DISCOVERY, toggleMap, MAPV, renderScreen, get cityGroup() { return cityGroup; }, get airportGroup() { return airportGroup; }, H, GAME, ENV, AP, CAM, camera, renderer, scene, startFlight, setCam, applyWeather, Q, S, surfaceAt, waterH, SEA, seaState, CARRIERS, AC, carrierGroup, flightLogic, controls, syncModel, setAircraft, MENU_CAM, THREE, get water() { return water; }, SYS, SATM, TERR_U, STADIA, LMK, worldArid };
+if (window.__AHDEV || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) window.__AH = { updateEnv, fxTick, fxAudio, SND, initAudio, FX, CAM_: CAM, gradePass_: () => gradePass, flareDrop, dailyMission, DAILY, GHOST, GUIDE, showCrash, toMenu, missionTick, missionBegin, dropCrate, updateCamera, MISSIONS, MS, startMission, missionStars, mProg, missionResult, LOADT, DRS, drsTick, REVZ, COLL, collSeg, collGather, DECK, deckPick, SCREENS, bmBiome, biomeAt, treeLine, surface, H, RIV, rivLoad, SHIPS, seaDepth, TRAF, CRUISE, WIND, PORTS, TEXLIB_U, TEX, get model() { return model; }, get scenePass() { return scenePass; }, ATM, CLOUD_U, IN, tick(dt) { lastT = performance.now() - dt * 1000; frame(performance.now()); }, get fm() { return fm; }, get W() { return W; }, get tiles() { return tiles; }, get DEM() { return DEM; }, OPEN, toLatLon: (x, z) => toLatLon(x, z).slice(), fromLatLon, teleportTo, nearestRealApt, gcKm, demBaseIdx, APT, setSimRate, apPress, DISCOVERY, toggleMap, MAPV, renderScreen, get cityGroup() { return cityGroup; }, get airportGroup() { return airportGroup; }, H, GAME, ENV, AP, CAM, camera, renderer, scene, startFlight, setCam, applyWeather, Q, S, surfaceAt, waterH, SEA, seaState, CARRIERS, AC, carrierGroup, flightLogic, controls, syncModel, setAircraft, MENU_CAM, THREE, get water() { return water; }, SYS, SATM, TERR_U, STADIA, LMK, worldArid };
 
 /* ---------- tutorial: a ~30 s guided take-off (or the first manoeuvres when the flight starts in the air) ---------- */
 const TUT = { on: false, i: 0, t: 0, hold: 0, steps: [], el: null };
